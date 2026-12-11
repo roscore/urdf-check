@@ -1,0 +1,8 @@
+[package]
+name = "uc_core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pure logic for urdf-check: XML parser, URDF/MJCF model, kinematics and checks"
+
+[dependencies]

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-XN21RS5ATXG8msyGBvsWcO0NtX75qFtUbKFzRvGSG1o='; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'">
+<meta name="description" content="URDF / MJCF robot description sanity checker that runs entirely in the browser">
+<title>URDF 점검기 · urdf-check</title>
+<link data-trunk rel="css" href="style.css">
+<link data-trunk rel="rust" href="crates/uc_web/Cargo.toml" data-wasm-opt="0">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><b data-en="URDF checker">URDF 점검기</b></div>
+  <div id="verdict" class="chip v-none" role="status" aria-live="polite">…</div>
+  <div id="reason"></div>
+  <button id="lang" class="ghost" aria-label="Language">EN</button>
+</header>
+<main>
+  <section id="stage" aria-label="3D view">
+    <canvas id="gl" tabindex="0"></canvas>
+    <canvas id="c2d" hidden></canvas>
+    <div id="hud" hidden></div>
+    <div id="hint" class="hint" hidden><span data-en="Loaded a sample robot with four planted faults. Drop your own URDF or MJCF file anywhere.">문제 4개를 심어 둔 샘플 로봇을 불러왔어요. 내 URDF/MJCF 파일을 아무 데나 끌어다 놓아 보세요.</span><button id="hint-x" class="ghost" aria-label="close">×</button></div>
+    <div id="layers" class="bar">
+      <label><input type="checkbox" data-layer="0" checked><span data-en="visual">외형</span></label>
+      <label><input type="checkbox" data-layer="1"><span data-en="collision">충돌</span></label>
+      <label><input type="checkbox" data-layer="2"><span data-en="frames">좌표계</span></label>
+      <label><input type="checkbox" data-layer="3" checked><span data-en="joint axes">관절축</span></label>
+      <label><input type="checkbox" data-layer="4"><span data-en="inertia">관성</span></label>
+      <label><input type="checkbox" data-layer="5" checked><span data-en="COM">무게중심</span></label>
+      <label class="hot"><input type="checkbox" data-layer="6"><span data-en="issues only">문제만 보기</span></label>
+    </div>
+    <div id="views" class="bar">
+      <button data-view="0" data-en="persp">원근</button>
+      <button data-view="1" data-en="front">정면</button>
+      <button data-view="2" data-en="side">옆</button>
+      <button data-view="3" data-en="top">위</button>
+    </div>
+    <div id="dropmask" hidden><span data-en="Drop to check">놓으면 바로 점검해요</span></div>
+  </section>
+  <aside id="panel">
+    <div id="grip" aria-hidden="true"><i></i></div>
+    <nav id="tabs">
+      <button data-tab="load" data-en="Load">불러오기</button>
+      <button data-tab="check" class="on" data-en="Check">점검</button>
+      <button data-tab="joints" data-en="Joints">관절</button>
+      <button data-tab="mass" data-en="Mass">질량</button>
+      <button data-tab="compare" data-en="Compare">비교</button>
+    </nav>
+    <div class="tab" id="tab-load" hidden>
+      <label id="dropzone" class="drop">
+        <input type="file" id="file" accept=".urdf,.xml,.mjcf,text/xml">
+        <b data-en="Drop a URDF / MJCF file or tap to choose">URDF / MJCF 파일을 놓거나 눌러서 고르세요</b>
+        <small data-en="The file never leaves this device. Everything runs in your browser.">파일은 이 기기 밖으로 나가지 않아요. 모든 점검은 브라우저 안에서 해요.</small>
+      </label>
+      <textarea id="paste" spellcheck="false" placeholder="&lt;robot name=&quot;…&quot;&gt; … 붙여넣기" data-en-ph="&lt;robot name=&quot;…&quot;&gt; … paste here"></textarea>
+      <div class="row">
+        <button id="paste-go" class="primary" data-en="Check pasted text">붙여넣은 내용 점검</button>
+      </div>
+      <div class="row">
+        <button id="sample-bad" data-en="Sample robot (with faults)">샘플 로봇 (문제 있음)</button>
+        <button id="sample-ok" data-en="Clean sample">깨끗한 샘플</button>
+      </div>
+      <div id="load-err" class="err" hidden></div>
+      <p class="muted" data-en="Supported: URDF (links, joints, inertial, visual/collision box/cylinder/sphere/mesh, materials, limits, mimic) and an MJCF subset (worldbody/body/joint/geom/inertial). Meshes are shown as small proxy boxes; run xacro first.">지원: URDF (링크·관절·관성·외형/충돌 상자/원기둥/구/메시·재질·한계·mimic)와 MJCF 일부 (worldbody/body/joint/geom/inertial). 메시는 작은 대리 상자로 보여 주고, xacro는 먼저 전개해야 해요.</p>
+    </div>
+    <div class="tab" id="tab-check">
+      <div id="sel-box"></div>
+      <div id="findings"></div>
+      <div class="row sticky">
+        <button id="csv" data-en="Findings CSV">점검 결과 CSV</button>
+        <button id="copy" data-en="Copy report">보고서 복사</button>
+      </div>
+    </div>
+    <div class="tab" id="tab-joints" hidden>
+      <div class="row">
+        <button id="pose-reset" data-en="Reset pose">자세 초기화</button>
+        <button id="pose-rand" class="primary" data-en="Random pose">랜덤 포즈</button>
+      </div>
+      <div id="pose-res" class="muted"></div>
+      <div id="sliders"></div>
+    </div>
+    <div class="tab" id="tab-mass" hidden>
+      <div id="mass-sum"></div>
+      <table id="mass-tab"><thead><tr><th data-k="0" data-en="link">링크</th><th data-k="1" data-en="mass kg">질량 kg</th><th data-k="2" data-en="subtree kg">하위 합계 kg</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="tab" id="tab-compare" hidden>
+      <p class="muted" data-en="Pin the current model as A, then load another file to compare it with A.">지금 모델을 A로 고정한 뒤 다른 파일을 불러오면 A와 비교해요.</p>
+      <div class="row"><button id="pin" class="primary" data-en="Pin as A">A로 고정</button></div>
+      <div id="compare"></div>
+    </div>
+    <p class="note in-panel" data-en="A rule-based checking helper. Do the final check in a real simulator (Gazebo, MuJoCo, Isaac, ...).">규칙 기반 점검 도우미예요. 마지막 확인은 실제 시뮬레이터(Gazebo, MuJoCo, Isaac 등)에서 하세요.</p>
+  </aside>
+</main>
+<footer class="note"><span data-en="A rule-based checking helper. Do the final check in a real simulator (Gazebo, MuJoCo, Isaac, ...).">규칙 기반 점검 도우미예요. 마지막 확인은 실제 시뮬레이터(Gazebo, MuJoCo, Isaac 등)에서 하세요.</span> · <span data-en="Files stay on your device.">파일은 기기 밖으로 나가지 않아요.</span></footer>
+<div id="toast" hidden></div>
+</body>
+</html>

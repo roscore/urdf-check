@@ -1,0 +1,7 @@
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/urdf-check/"
+# Stable file names keep trunk's inline boot script byte-identical across builds,
+# so the CSP in index.html can allow it by hash instead of 'unsafe-inline'.
+filehash = false
